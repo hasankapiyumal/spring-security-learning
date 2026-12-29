@@ -1,0 +1,34 @@
+# ==============================================================================
+# Test Profile Configuration
+# ==============================================================================
+spring:
+  datasource:
+    url: jdbc:h2:mem:securitytestdb;DB_CLOSE_DELAY=-1
+    driver-class-name: org.h2.Driver
+    username: sa
+    password:
+
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+
+  h2:
+    console:
+      enabled: false
+
+app:
+  security:
+    jwt:
+      secret-key: VGVzdE9ubHlKV1RTZWNyZXRLZXlGb3JBdXRvbWF0ZWRTZWN1cml0eVRlc3RzMTIzNDU2Nzg5MA==
+      issuer: spring-security-learning-test
+      access-token-expiration-ms: 600000
+      refresh-token-expiration-ms: 3600000
+    lockout:
+      max-failed-attempts: 3
+      lock-duration-minutes: 15
+    seed-demo-users: false
+
+logging:
+  level:
+    com.hasanka.security: WARN
+    org.springframework.security: WARN
