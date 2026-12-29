@@ -1,0 +1,124 @@
+### ============================================================================
+### Spring Security Learning — Interactive IntelliJ HTTP Client Collection
+### ============================================================================
+### Run `mvn spring-boot:run` first, then click the green Play icon next to each
+### request in order to observe the full Spring Security 6 lifecycle live!
+### ============================================================================
+
+@baseUrl = http://localhost:8080
+
+### 1. Public Endpoint (No Authorization header needed — inspect OWASP response headers)
+GET {{baseUrl}}/api/v1/public/info
+
+### 2. Unauthenticated request to protected route -> Expect 401 JSON (CustomAuthenticationEntryPoint)
+GET {{baseUrl}}/api/v1/users/profile
+
+### 3. Register a brand-new USER account (always assigned ROLE_USER)
+POST {{baseUrl}}/api/v1/auth/register
+Content-Type: application/json
+
+{
+  "firstName": "Hasanka",
+  "lastName": "Piyumal",
+  "email": "learner@example.com",
+  "password": "StrongPassword@1"
+}
+
+> {%
+    client.global.set("accessToken", response.body.accessToken);
+    client.global.set("refreshToken", response.body.refreshToken);
+%}
+
+### 4. Access /api/v1/auth/me with the newly issued Bearer Access JWT -> Expect 200 OK
+GET {{baseUrl}}/api/v1/auth/me
+Authorization: Bearer {{accessToken}}
+
+### 5. Ownership Check PASS: Read your own record -> Expect 200 OK
+GET {{baseUrl}}/api/v1/users/by-email/learner@example.com
+Authorization: Bearer {{accessToken}}
+
+### 6. Ownership Check FAIL (IDOR blocked!): Try reading admin's record as USER -> Expect 403 Forbidden
+GET {{baseUrl}}/api/v1/users/by-email/admin@example.com
+Authorization: Bearer {{accessToken}}
+
+### 7. RBAC Check FAIL: USER accessing Manager endpoint -> Expect 403 Forbidden
+GET {{baseUrl}}/api/v1/manager/reports
+Authorization: Bearer {{accessToken}}
+
+### 8. Rotate Refresh Token -> Issues NEW accessToken + NEW refreshToken (old one is revoked!)
+POST {{baseUrl}}/api/v1/auth/refresh
+Content-Type: application/json
+
+{
+  "refreshToken": "{{refreshToken}}"
+}
+
+> {%
+    client.global.set("oldRefreshToken", client.global.get("refreshToken"));
+    client.global.set("accessToken", response.body.accessToken);
+    client.global.set("refreshToken", response.body.refreshToken);
+%}
+
+### 9. REUSE DETECTION DEMO: Replay oldRefreshToken -> Expect 401 AUTH_TOKEN_REUSE_DETECTED!
+POST {{baseUrl}}/api/v1/auth/refresh
+Content-Type: application/json
+
+{
+  "refreshToken": "{{oldRefreshToken}}"
+}
+
+### 10. Login as seeded DEMO MANAGER
+POST {{baseUrl}}/api/v1/auth/login
+Content-Type: application/json
+
+{
+  "email": "manager@example.com",
+  "password": "Manager@1234"
+}
+
+> {%
+    client.global.set("managerToken", response.body.accessToken);
+%}
+
+### 11. Manager accessing Manager Reports -> Expect 200 OK
+GET {{baseUrl}}/api/v1/manager/reports
+Authorization: Bearer {{managerToken}}
+
+### 12. Manager accessing Admin Users -> Expect 403 Forbidden
+GET {{baseUrl}}/api/v1/admin/users
+Authorization: Bearer {{managerToken}}
+
+### 13. Login as seeded DEMO ADMIN
+POST {{baseUrl}}/api/v1/auth/login
+Content-Type: application/json
+
+{
+  "email": "admin@example.com",
+  "password": "Admin@1234"
+}
+
+> {%
+    client.global.set("adminToken", response.body.accessToken);
+    client.global.set("adminRefreshToken", response.body.refreshToken);
+%}
+
+### 14. Admin listing all users (admin:read) -> Expect 200 OK
+GET {{baseUrl}}/api/v1/admin/users
+Authorization: Bearer {{adminToken}}
+
+### 15. Admin viewing security audit summary (audit:read) -> Expect 200 OK
+GET {{baseUrl}}/api/v1/admin/audit-summary
+Authorization: Bearer {{adminToken}}
+
+### 16. Logout (blacklists current Access JWT JTI + revokes Refresh Token)
+POST {{baseUrl}}/api/v1/auth/logout
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "refreshToken": "{{adminRefreshToken}}"
+}
+
+### 17. Try using the logged-out Admin Access JWT -> Expect 401 AUTH_TOKEN_REVOKED!
+GET {{baseUrl}}/api/v1/auth/me
+Authorization: Bearer {{adminToken}}
