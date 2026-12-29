@@ -19,8 +19,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * Pure unit tests for {@link JwtService} verifying JWT signing, claim verification,
- * tampering detection, expiration handling, and refresh token hashing.
+ * Pure unit tests for {@link JwtService} verifying HS256 signing, RFC 8725 claim verification
+ * ({@code iss}, {@code aud}, {@code nbf}, {@code exp}, {@code jti}), tampering detection,
+ * and SHA-256 opaque refresh token hashing.
  */
 class JwtServiceTest {
 
@@ -37,6 +38,8 @@ class JwtServiceTest {
         SecurityProperties properties = new SecurityProperties();
         properties.getJwt().setSecretKey(TEST_SECRET);
         properties.getJwt().setIssuer("test-issuer");
+        properties.getJwt().setAudience("test-api-audience");
+        properties.getJwt().setClockSkewSeconds(0L);
         properties.getJwt().setAccessTokenExpirationMs(300_000L);
         properties.getJwt().setRefreshTokenExpirationMs(3_600_000L);
 
@@ -56,13 +59,15 @@ class JwtServiceTest {
     }
 
     @Test
-    @DisplayName("Should generate a valid HS256 access JWT containing standard and custom claims")
+    @DisplayName("Should generate a valid HS256 access JWT containing iss, aud, nbf, jti, and authorities")
     void shouldGenerateAndValidateAccessToken() {
         String token = jwtService.generateAccessToken(sampleUser);
         Claims claims = jwtService.parseAndValidateAccessToken(token);
 
         assertThat(claims.getSubject()).isEqualTo("alice@example.com");
         assertThat(claims.getIssuer()).isEqualTo("test-issuer");
+        assertThat(claims.getAudience()).contains("test-api-audience");
+        assertThat(claims.getNotBefore()).isNotNull();
         assertThat(claims.getId()).isNotBlank();
         assertThat(claims.get(JwtService.CLAIM_USER_ID, String.class)).isEqualTo(sampleUser.getUserId().toString());
         assertThat(claims.get(JwtService.CLAIM_ROLE, String.class)).isEqualTo("MANAGER");
@@ -79,6 +84,7 @@ class JwtServiceTest {
         SecurityProperties attackerProps = new SecurityProperties();
         attackerProps.getJwt().setSecretKey(OTHER_SECRET);
         attackerProps.getJwt().setIssuer("test-issuer");
+        attackerProps.getJwt().setAudience("test-api-audience");
         JwtService attackerJwtService = new JwtService(attackerProps);
 
         String forgedToken = attackerJwtService.generateAccessToken(sampleUser);
@@ -93,6 +99,7 @@ class JwtServiceTest {
         SecurityProperties otherIssuerProps = new SecurityProperties();
         otherIssuerProps.getJwt().setSecretKey(TEST_SECRET);
         otherIssuerProps.getJwt().setIssuer("rogue-issuer");
+        otherIssuerProps.getJwt().setAudience("test-api-audience");
         JwtService otherIssuerService = new JwtService(otherIssuerProps);
 
         String token = otherIssuerService.generateAccessToken(sampleUser);
@@ -102,11 +109,27 @@ class JwtServiceTest {
     }
 
     @Test
+    @DisplayName("Should reject a JWT minted for a different audience (RFC 8725 cross-service replay protection)")
+    void shouldRejectTokenWithWrongAudience() {
+        SecurityProperties otherServiceProps = new SecurityProperties();
+        otherServiceProps.getJwt().setSecretKey(TEST_SECRET);
+        otherServiceProps.getJwt().setIssuer("test-issuer");
+        otherServiceProps.getJwt().setAudience("billing-service-api");
+        JwtService otherServiceJwt = new JwtService(otherServiceProps);
+
+        String billingToken = otherServiceJwt.generateAccessToken(sampleUser);
+
+        assertThatThrownBy(() -> jwtService.parseAndValidateAccessToken(billingToken))
+                .isInstanceOf(IncorrectClaimException.class);
+    }
+
+    @Test
     @DisplayName("Should reject an expired JWT")
     void shouldRejectExpiredToken() {
         SecurityProperties expiredProps = new SecurityProperties();
         expiredProps.getJwt().setSecretKey(TEST_SECRET);
         expiredProps.getJwt().setIssuer("test-issuer");
+        expiredProps.getJwt().setAudience("test-api-audience");
         expiredProps.getJwt().setAccessTokenExpirationMs(-5_000L);
         JwtService expiredJwtService = new JwtService(expiredProps);
 

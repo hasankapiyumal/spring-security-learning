@@ -112,6 +112,18 @@ class AuthorizationIntegrationTest {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("AUTH_ACCESS_DENIED"));
 
+        // Allowed (@PostAuthorize passes for own UUID)
+        mockMvc.perform(get("/api/v1/users/{id}", regularUser.getId())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + userToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.email").value("user@test.com"));
+
+        // Forbidden (@PostAuthorize blocks reading another user's UUID)
+        mockMvc.perform(get("/api/v1/users/{id}", adminUser.getId())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + userToken))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("AUTH_ACCESS_DENIED"));
+
         // Forbidden: manager and admin routes
         mockMvc.perform(get("/api/v1/manager/reports")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + userToken))
@@ -184,6 +196,25 @@ class AuthorizationIntegrationTest {
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalUsers").value(3));
+    }
+
+    @Test
+    @DisplayName("CORS should allow configured origins and reject untrusted origins on preflight")
+    void shouldEnforceCorsOriginAllowlist() throws Exception {
+        // Allowed origin from application.yml
+        mockMvc.perform(options("/api/v1/public/info")
+                        .header(HttpHeaders.ORIGIN, "http://localhost:3000")
+                        .header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, "GET"))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, "http://localhost:3000"))
+                .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_CREDENTIALS, "true"));
+
+        // Untrusted origin MUST be rejected
+        mockMvc.perform(options("/api/v1/public/info")
+                        .header(HttpHeaders.ORIGIN, "https://evil-attacker.example.com")
+                        .header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, "GET"))
+                .andExpect(status().isForbidden())
+                .andExpect(header().doesNotExist(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN));
     }
 
     private User createUser(String email, String rawPassword, Role role) {
