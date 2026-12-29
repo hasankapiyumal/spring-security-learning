@@ -122,3 +122,17 @@ Content-Type: application/json
 ### 17. Try using the logged-out Admin Access JWT -> Expect 401 AUTH_TOKEN_REVOKED!
 GET {{baseUrl}}/api/v1/auth/me
 Authorization: Bearer {{adminToken}}
+
+### ============================================================================
+### Stateful Web Chain (@Order(2)): CSRF, Session Security, OAuth 2.0 & OIDC
+### ============================================================================
+
+### 18. Fetch CSRF token (sets XSRF-TOKEN cookie and returns X-XSRF-TOKEN header metadata)
+GET {{baseUrl}}/web/csrf-token
+
+### 19. Start OAuth 2.0 Authorization Code flow (GitHub) -> Expect 302 redirect with 'state'
+GET {{baseUrl}}/oauth2/authorization/github
+
+### 20. Start OpenID Connect (OIDC 1.0) flow (Google) -> Expect 302 redirect with 'openid' + 'nonce'
+GET {{baseUrl}}/oauth2/authorization/google
+

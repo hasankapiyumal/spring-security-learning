@@ -1,102 +1,101 @@
 # Spring Security Learning — Industry-Standard Reference Project
 
-A clean, production-inspired **Spring Boot 3.4 + Spring Security 6 (Java 21)** project built specifically for learning how real-world enterprise API security works from end to end.
+A clean, production-inspired **Spring Boot 3.4 + Spring Security 6 (Java 21)** project built specifically for learning how real-world enterprise API and web security works from end to end.
 
 Every class and configuration block includes detailed educational comments explaining **what** Spring Security does, **why** industry projects follow that pattern, and **how** each component fits into the request lifecycle.
 
 ---
 
-## Security Capabilities Implemented
+## Complete 12-Topic Security Checklist Implemented
 
-| Security Pillar | Industry Pattern Implemented | Where to Study |
-|---|---|---|
-| **Stateless Architecture** | `SessionCreationPolicy.STATELESS`, no `HttpSession`, Lambda DSL `SecurityFilterChain` | [`SecurityConfig.java`](src/main/java/com/hasanka/security/security/SecurityConfig.java) |
-| **Password Hashing** | `BCryptPasswordEncoder(12)` with per-user salt & 72-byte input bound | [`SecurityConfig.java`](src/main/java/com/hasanka/security/security/SecurityConfig.java) |
-| **Access JWT (HS256)** | Short-lived JWT (15 min) with `iss`, `sub`, `jti`, `uid`, `role`, `authorities`, `type=ACCESS` | [`JwtService.java`](src/main/java/com/hasanka/security/security/jwt/JwtService.java) |
-| **JWT Request Filter** | `OncePerRequestFilter` verifying signature, blacklist, account state, and `passwordChangedAt` | [`JwtAuthenticationFilter.java`](src/main/java/com/hasanka/security/security/jwt/JwtAuthenticationFilter.java) |
-| **Refresh Token Rotation** | 512-bit opaque tokens stored as **SHA-256 hashes** + automatic **Reuse Detection** (revokes entire token family) | [`AuthService.java`](src/main/java/com/hasanka/security/auth/service/AuthService.java) |
-| **Immediate Logout Revocation** | JTI blacklisting (`TokenBlacklist`) + refresh revocation + hourly `@Scheduled` cleanup | [`TokenRevocationService.java`](src/main/java/com/hasanka/security/security/service/TokenRevocationService.java) |
-| **Brute-Force Protection** | Consecutive failed-login tracking (`REQUIRES_NEW`), automatic temporary lockout (HTTP 423), auto-unlock after cooldown, and Admin unlock | [`LoginAttemptService.java`](src/main/java/com/hasanka/security/security/service/LoginAttemptService.java) |
-| **RBAC + Granular Permissions** | Roles (`USER`, `MANAGER`, `ADMIN`) mapped to permissions (`user:read`, `manager:write`, `admin:write`, `audit:read`) | [`Role.java`](src/main/java/com/hasanka/security/domain/entity/Role.java), [`Permission.java`](src/main/java/com/hasanka/security/domain/entity/Permission.java) |
-| **Method Security & IDOR Prevention** | `@EnableMethodSecurity` + `@PreAuthorize` + SpEL ownership check (`#email == authentication.name or hasRole('ADMIN')`) | [`UserController.java`](src/main/java/com/hasanka/security/api/controller/UserController.java) |
-| **Standardized 401 / 403 JSON** | Custom `AuthenticationEntryPoint`, `AccessDeniedHandler`, and `@RestControllerAdvice` | [`CustomAuthenticationEntryPoint.java`](src/main/java/com/hasanka/security/security/handler/CustomAuthenticationEntryPoint.java), [`GlobalExceptionHandler.java`](src/main/java/com/hasanka/security/common/exception/GlobalExceptionHandler.java) |
-| **OWASP HTTP Headers & CORS** | Strict allowlist CORS, `nosniff`, `X-Frame-Options`, `CSP`, `Referrer-Policy`, `Cache-Control` | [`SecurityConfig.java`](src/main/java/com/hasanka/security/security/SecurityConfig.java) |
-| **Mass Assignment & Anti-Enumeration** | Immutable DTO `record`s, forced `Role.USER` on signup, generic `BadCredentials` errors, UUID primary keys | [`RegisterRequest.java`](src/main/java/com/hasanka/security/auth/dto/RegisterRequest.java), [`User.java`](src/main/java/com/hasanka/security/domain/entity/User.java) |
+| # | Topic | Industry-Standard Implementation | Where to Study |
+|---|---|---|---|
+| 1 | **Access Tokens** | Short-lived HS256 JWT (15 min) with `jti`, `iss`, `aud`, `sub`, `uid`, `role`, `authorities`, `type=ACCESS`, `nbf`, `iat`, `exp` + immediate JTI blacklist revocation | [`JwtService.java`](src/main/java/com/hasanka/security/security/jwt/JwtService.java) |
+| 2 | **Refresh Tokens** | 512-bit opaque tokens (higher security than raw JWT refresh tokens), stored as **SHA-256 hashes**, single-use **rotation**, and automatic **token family reuse detection** (RFC 9700) | [`AuthService.java`](src/main/java/com/hasanka/security/auth/service/AuthService.java), [`RefreshToken.java`](src/main/java/com/hasanka/security/domain/entity/RefreshToken.java) |
+| 3 | **JWT Validation** | Cryptographic HS256 verification + RFC 8725 **`iss`, `aud`, `nbf`, `exp`**, clock skew, `type=ACCESS`, JTI blacklist check, live DB account check, and `passwordChangedAt` check | [`JwtService.java`](src/main/java/com/hasanka/security/security/jwt/JwtService.java), [`JwtAuthenticationFilter.java`](src/main/java/com/hasanka/security/security/jwt/JwtAuthenticationFilter.java) |
+| 4 | **Roles** | `USER`, `MANAGER`, `ADMIN` emitted with Spring's `ROLE_*` convention | [`Role.java`](src/main/java/com/hasanka/security/domain/entity/Role.java) |
+| 5 | **Authorities** | Fine-grained permissions (`user:read`, `user:write`, `manager:read`, `manager:write`, `admin:read`, `admin:write`, `audit:read`) decoupled from role names | [`Permission.java`](src/main/java/com/hasanka/security/domain/entity/Permission.java) |
+| 6 | **Method-Level Security** | `@EnableMethodSecurity`, `@PreAuthorize` (role, authority, SpEL email ownership), and `@PostAuthorize` (post-fetch UUID ownership / IDOR prevention) | [`UserController.java`](src/main/java/com/hasanka/security/api/controller/UserController.java), [`AdminController.java`](src/main/java/com/hasanka/security/api/controller/AdminController.java) |
+| 7 | **CORS** | Strict origin/method/header allowlist (`X-XSRF-TOKEN` & `Authorization`), credentials control, preflight caching — no wildcard `*` | [`SecurityConfig.java`](src/main/java/com/hasanka/security/security/SecurityConfig.java), [`SecurityProperties.java`](src/main/java/com/hasanka/security/config/SecurityProperties.java) |
+| 8 | **CSRF** | **Dual `SecurityFilterChain`**: disabled ONLY on stateless Bearer `/api/**` chain; **ENABLED** on stateful `/web/**` & `/oauth2/**` chain with `CookieCsrfTokenRepository` + BREACH-safe `SpaCsrfTokenRequestHandler` | [`SecurityConfig.java`](src/main/java/com/hasanka/security/security/SecurityConfig.java), [`SpaCsrfTokenRequestHandler.java`](src/main/java/com/hasanka/security/security/csrf/SpaCsrfTokenRequestHandler.java), [`WebSessionCsrfController.java`](src/main/java/com/hasanka/security/web/controller/WebSessionCsrfController.java) |
+| 9 | **Session Security** | Strict `STATELESS` API chain + hardened `IF_REQUIRED` Web chain: `sessionFixation().changeSessionId()`, `maximumSessions(1)` + `HttpSessionEventPublisher`, `HttpOnly`, `SameSite=Lax`, `Secure` (prod), `tracking-modes: cookie` (no `;jsessionid=` URL leaks) | [`SecurityConfig.java`](src/main/java/com/hasanka/security/security/SecurityConfig.java), [`application.yml`](src/main/resources/application.yml), [`application-prod.yml`](src/main/resources/application-prod.yml) |
+| 10 | **Password Hashing** | **Upgraded to `DelegatingPasswordEncoder` defaulting to OWASP #1 `Argon2id`** (memory-hard vs GPU/ASIC, 128-char NIST passphrases) with seamless `{bcrypt}` legacy hash verification | [`SecurityConfig.java`](src/main/java/com/hasanka/security/security/SecurityConfig.java) |
+| 11 | **OAuth 2.0 Basics** | Authorization Code flow (`state` CSRF defense) for **GitHub** (non-OIDC UserInfo API), `CustomOAuth2UserService`, unverified-email takeover defense, bridging into our local RBAC + JWT | [`CustomOAuth2UserService.java`](src/main/java/com/hasanka/security/security/oauth2/CustomOAuth2UserService.java), [`OAuth2UserProvisioningService.java`](src/main/java/com/hasanka/security/security/oauth2/OAuth2UserProvisioningService.java) |
+| 12 | **OpenID Connect (OIDC) Basics** | OIDC 1.0 flow (`openid` scope + `nonce` + JWKS-verified **ID Token JWT**) for **Google**, `CustomOidcUserService` enforcing `email_verified=true`, and runtime OIDC vs OAuth2 comparison | [`CustomOidcUserService.java`](src/main/java/com/hasanka/security/security/oauth2/CustomOidcUserService.java), [`OAuth2AuthenticationSuccessHandler.java`](src/main/java/com/hasanka/security/security/oauth2/OAuth2AuthenticationSuccessHandler.java) |
+
+Plus: **Brute-Force Lockout** (`LoginAttemptService` with `Propagation.REQUIRES_NEW`), **OWASP HTTP Headers**, **Standardized JSON 401/403 Error Handling**, and **Mass Assignment / User Enumeration Prevention**.
 
 ---
 
-## Architecture Overview
+## Dual `SecurityFilterChain` Architecture
 
 ```mermaid
-flowchart LR
-    Client["HTTP Client / SPA"] -->|Authorization: Bearer JWT| CORS["CORS & Security Headers"]
-    CORS --> JwtFilter["JwtAuthenticationFilter"]
-    JwtFilter -->|1. Verify HS256 & claims| JwtSvc["JwtService"]
-    JwtFilter -->|2. Check JTI revoked?| Blacklist["TokenRevocationService"]
-    JwtFilter -->|3. Load fresh UserDetails| UDS["CustomUserDetailsService"]
-    JwtFilter -->|4. Populate Principal| SecCtx["SecurityContextHolder"]
-    SecCtx --> Authz["AuthorizationFilter (URL Rules)"]
-    Authz -->|401 Unauthenticated| EntryPoint["CustomAuthenticationEntryPoint (JSON)"]
-    Authz -->|403 Forbidden| Denied["CustomAccessDeniedHandler (JSON)"]
-    Authz -->|Authorized| MethodSec["@PreAuthorize (Method Security)"]
-    MethodSec --> Controller["REST Controllers"]
+flowchart TD
+    Req["Incoming HTTP Request"] --> Router{"Path Match?"}
+    Router -->|"/api/** or /actuator/**"| Chain1["@Order(1) Stateless API Chain"]
+    Router -->|"/web/**, /oauth2/**, /login/**"| Chain2["@Order(2) Stateful Web & OAuth2/OIDC Chain"]
+
+    subgraph Chain1 ["Chain 1: Stateless REST API"]
+        C1_CORS["CORS + OWASP Headers"] --> C1_JWT["JwtAuthenticationFilter (HS256, iss, aud, jti blacklist)"]
+        C1_JWT --> C1_AUTHZ["URL Rules + @PreAuthorize / @PostAuthorize"]
+    end
+
+    subgraph Chain2 ["Chain 2: Browser, CSRF, Sessions, OAuth2 & OIDC"]
+        C2_CSRF["CSRF Filter (CookieCsrfTokenRepository + BREACH XOR)"] --> C2_SESS["Session Fixation Defense + Max 1 Session"]
+        C2_SESS --> C2_OAUTH["OAuth2 (GitHub) / OIDC ID Token (Google)"]
+    end
 ```
 
-> For a step-by-step deep dive with sequence diagrams for Login, JWT Verification, and Refresh Token Reuse Detection, read **[`docs/SECURITY_FLOW.md`](docs/SECURITY_FLOW.md)**.
+> For step-by-step sequence diagrams covering Login Lockout, JWT Verification, Refresh Token Reuse Detection, CSRF Double-Submit Cookie, and OAuth 2.0 vs. OpenID Connect, read **[`docs/SECURITY_FLOW.md`](docs/SECURITY_FLOW.md)**.
 
 ---
 
 ## Recommended Study Order
 
-If you are studying Spring Security from scratch, read the code in this exact order:
-
 1. **Configuration & Properties:** [`application.yml`](src/main/resources/application.yml) & [`SecurityProperties.java`](src/main/java/com/hasanka/security/config/SecurityProperties.java)
-2. **Domain & Authorities:** [`Permission.java`](src/main/java/com/hasanka/security/domain/entity/Permission.java) -> [`Role.java`](src/main/java/com/hasanka/security/domain/entity/Role.java) -> [`User.java`](src/main/java/com/hasanka/security/domain/entity/User.java) -> [`RefreshToken.java`](src/main/java/com/hasanka/security/domain/entity/RefreshToken.java)
-3. **Spring Security Bridge:** [`CustomUserDetails.java`](src/main/java/com/hasanka/security/security/CustomUserDetails.java) -> [`CustomUserDetailsService.java`](src/main/java/com/hasanka/security/security/CustomUserDetailsService.java)
-4. **Filter Chain & JWT Pipeline:** [`JwtService.java`](src/main/java/com/hasanka/security/security/jwt/JwtService.java) -> [`JwtAuthenticationFilter.java`](src/main/java/com/hasanka/security/security/jwt/JwtAuthenticationFilter.java) -> [`SecurityConfig.java`](src/main/java/com/hasanka/security/security/SecurityConfig.java)
+2. **Domain & Authorities:** [`Permission.java`](src/main/java/com/hasanka/security/domain/entity/Permission.java) -> [`Role.java`](src/main/java/com/hasanka/security/domain/entity/Role.java) -> [`AuthProvider.java`](src/main/java/com/hasanka/security/domain/entity/AuthProvider.java) -> [`User.java`](src/main/java/com/hasanka/security/domain/entity/User.java) -> [`RefreshToken.java`](src/main/java/com/hasanka/security/domain/entity/RefreshToken.java)
+3. **Dual Filter Chain, Argon2id, CSRF & Sessions:** [`SecurityConfig.java`](src/main/java/com/hasanka/security/security/SecurityConfig.java) -> [`SpaCsrfTokenRequestHandler.java`](src/main/java/com/hasanka/security/security/csrf/SpaCsrfTokenRequestHandler.java)
+4. **JWT Pipeline:** [`JwtService.java`](src/main/java/com/hasanka/security/security/jwt/JwtService.java) -> [`JwtAuthenticationFilter.java`](src/main/java/com/hasanka/security/security/jwt/JwtAuthenticationFilter.java)
 5. **Authentication Lifecycle:** [`AuthService.java`](src/main/java/com/hasanka/security/auth/service/AuthService.java) -> [`AuthController.java`](src/main/java/com/hasanka/security/auth/controller/AuthController.java)
-6. **RBAC & Method Security:** [`UserController.java`](src/main/java/com/hasanka/security/api/controller/UserController.java), [`ManagerController.java`](src/main/java/com/hasanka/security/api/controller/ManagerController.java), [`AdminController.java`](src/main/java/com/hasanka/security/api/controller/AdminController.java)
-7. **Error Handling & Tests:** [`GlobalExceptionHandler.java`](src/main/java/com/hasanka/security/common/exception/GlobalExceptionHandler.java) -> [`AuthFlowIntegrationTest.java`](src/test/java/com/hasanka/security/integration/AuthFlowIntegrationTest.java) -> [`AuthorizationIntegrationTest.java`](src/test/java/com/hasanka/security/integration/AuthorizationIntegrationTest.java)
+6. **OAuth 2.0 & OpenID Connect (OIDC):** [`CustomOAuth2UserService.java`](src/main/java/com/hasanka/security/security/oauth2/CustomOAuth2UserService.java) -> [`CustomOidcUserService.java`](src/main/java/com/hasanka/security/security/oauth2/CustomOidcUserService.java) -> [`OAuth2UserProvisioningService.java`](src/main/java/com/hasanka/security/security/oauth2/OAuth2UserProvisioningService.java)
+7. **RBAC, `@PreAuthorize`, `@PostAuthorize`, & Stateful Web Demos:** [`UserController.java`](src/main/java/com/hasanka/security/api/controller/UserController.java), [`ManagerController.java`](src/main/java/com/hasanka/security/api/controller/ManagerController.java), [`AdminController.java`](src/main/java/com/hasanka/security/api/controller/AdminController.java), [`WebSessionCsrfController.java`](src/main/java/com/hasanka/security/web/controller/WebSessionCsrfController.java)
+8. **Automated Security Tests:** [`JwtServiceTest.java`](src/test/java/com/hasanka/security/security/jwt/JwtServiceTest.java), [`AuthFlowIntegrationTest.java`](src/test/java/com/hasanka/security/integration/AuthFlowIntegrationTest.java), [`AuthorizationIntegrationTest.java`](src/test/java/com/hasanka/security/integration/AuthorizationIntegrationTest.java), [`WebCsrfSessionOAuth2OidcIntegrationTest.java`](src/test/java/com/hasanka/security/integration/WebCsrfSessionOAuth2OidcIntegrationTest.java)
 
 ---
 
-## Role & Permission Matrix
+## API & Web Endpoints
 
-| Role | Granted Role Authority | Granted Permissions |
-|---|---|---|
-| `USER` | `ROLE_USER` | `user:read`, `user:write` |
-| `MANAGER` | `ROLE_MANAGER` | `user:read`, `user:write`, `manager:read`, `manager:write` |
-| `ADMIN` | `ROLE_ADMIN` | `user:read`, `user:write`, `manager:read`, `manager:write`, `admin:read`, `admin:write`, `audit:read` |
-
----
-
-## API Endpoints
-
-### Public Endpoints (No Token Required)
-| Method | Endpoint | Description |
-|---|---|---|
-| `GET` | `/api/v1/public/info` | Public API info (inspect OWASP response headers) |
-| `GET` | `/actuator/health` | Public health check |
-| `POST` | `/api/v1/auth/register` | Register a new `USER` account |
-| `POST` | `/api/v1/auth/login` | Authenticate and receive Access JWT + Refresh Token |
-| `POST` | `/api/v1/auth/refresh` | Rotate refresh token and mint a new Access JWT |
-
-### Authenticated & Role-Protected Endpoints (`Authorization: Bearer <token>`)
-| Method | Endpoint | Access Rule | Description |
+### Stateless REST API (`@Order(1)` — `Authorization: Bearer <token>`)
+| Method | Endpoint | Access Rule | Purpose |
 |---|---|---|---|
-| `GET` | `/api/v1/auth/me` | Authenticated | Current principal profile from `SecurityContextHolder` |
+| `GET` | `/api/v1/public/info` | Public (`permitAll`) | Public API info + OWASP headers + CORS |
+| `POST` | `/api/v1/auth/register` | Public | Register a `USER` (hashed with Argon2id) |
+| `POST` | `/api/v1/auth/login` | Public | Authenticate + brute-force lockout protection |
+| `POST` | `/api/v1/auth/refresh` | Public | Rotate opaque refresh token + reuse detection |
+| `GET` | `/api/v1/auth/me` | Authenticated | Current `@AuthenticationPrincipal` profile |
 | `POST` | `/api/v1/auth/logout` | Authenticated | Blacklists Access JWT JTI + revokes refresh token |
-| `POST` | `/api/v1/auth/logout-all` | Authenticated | Revokes all active refresh tokens across all devices |
-| `POST` | `/api/v1/auth/change-password` | Authenticated | Updates password & invalidates all active sessions |
+| `POST` | `/api/v1/auth/logout-all` | Authenticated | Revokes all sessions across all devices |
+| `POST` | `/api/v1/auth/change-password` | Authenticated | Updates Argon2id password & invalidates sessions |
 | `GET` | `/api/v1/users/profile` | `user:read` | Authenticated user profile |
-| `GET` | `/api/v1/users/by-email/{email}` | Self OR `ROLE_ADMIN` | Demonstrates SpEL resource ownership (IDOR prevention) |
+| `GET` | `/api/v1/users/by-email/{email}` | `@PreAuthorize` self OR `ADMIN` | Pre-invocation ownership check (IDOR defense) |
+| `GET` | `/api/v1/users/{userId}` | `@PostAuthorize` self OR `ADMIN` | Post-invocation ownership check (IDOR defense) |
 | `GET` | `/api/v1/manager/reports` | `manager:read` | Manager & Admin reports |
-| `POST` | `/api/v1/manager/approvals` | `manager:write` | Manager & Admin approval action |
-| `GET` | `/api/v1/admin/users` | `admin:read` | Lists all registered users |
-| `PATCH` | `/api/v1/admin/users/{id}/role` | `admin:write` | Updates a user's RBAC role |
+| `POST` | `/api/v1/manager/approvals` | `manager:write` | Manager & Admin approvals |
+| `GET` | `/api/v1/admin/users` | `admin:read` | Lists all users |
+| `PATCH` | `/api/v1/admin/users/{id}/role` | `admin:write` | Updates user role |
 | `POST` | `/api/v1/admin/users/{id}/unlock` | `admin:write` | Unlocks a brute-force locked account |
-| `POST` | `/api/v1/admin/users/{id}/revoke-sessions` | `admin:write` | Force-revokes all sessions for a user |
-| `GET` | `/api/v1/admin/audit-summary` | `audit:read` | Security store metrics (users, refresh tokens, blacklist) |
+| `POST` | `/api/v1/admin/users/{id}/revoke-sessions` | `admin:write` | Revokes all active sessions for a user |
+| `GET` | `/api/v1/admin/audit-summary` | `audit:read` | Security store counts |
+
+### Stateful Web, CSRF, Session, OAuth 2.0 & OIDC (`@Order(2)`)
+| Method | Endpoint | Access Rule | Purpose |
+|---|---|---|---|
+| `GET` | `/web/csrf-token` | Public | Issues `XSRF-TOKEN` cookie + token JSON |
+| `POST` | `/web/secure-action` | Authenticated + **CSRF Token** | Proves CSRF enforcement (403 without `X-XSRF-TOKEN`) |
+| `GET` | `/web/session-info` | Authenticated | Inspects hardened `HttpSession` metadata |
+| `GET` | `/web/auth-identity` | Authenticated | Compares `OAuth2User` vs `OidcUser` ID Token claims |
+| `GET` | `/oauth2/authorization/github` | Public | Starts **OAuth 2.0** Authorization Code flow (GitHub) |
+| `GET` | `/oauth2/authorization/google` | Public | Starts **OpenID Connect (OIDC 1.0)** flow (Google) |
 
 ---
 
@@ -104,44 +103,21 @@ If you are studying Spring Security from scratch, read the code in this exact or
 
 ### Prerequisites
 - **Java 21** (JDK 21)
-- **Maven 3.9+** (or open directly in IntelliJ IDEA, which includes Maven)
+- **Maven 3.9+** (or open directly in IntelliJ IDEA)
 
 ### Run Locally (Dev Profile — Zero Setup with H2)
 ```bash
 mvn spring-boot:run
 ```
 
-On startup in dev mode, [`DataInitializer`](src/main/java/com/hasanka/security/config/DataInitializer.java) seeds three demo accounts:
+Dev demo accounts seeded automatically by [`DataInitializer`](src/main/java/com/hasanka/security/config/DataInitializer.java):
+- `user@example.com` / `User@1234` (`USER`)
+- `manager@example.com` / `Manager@1234` (`MANAGER`)
+- `admin@example.com` / `Admin@1234` (`ADMIN`)
 
-| Role | Email | Password |
-|---|---|---|
-| `USER` | `user@example.com` | `User@1234` |
-| `MANAGER` | `manager@example.com` | `Manager@1234` |
-| `ADMIN` | `admin@example.com` | `Admin@1234` |
-
-- **H2 Database Console (dev only):** `http://localhost:8080/h2-console` (JDBC URL: `jdbc:h2:mem:securitydb`, User: `sa`, Password: *(empty)*). Inspect `USERS`, `REFRESH_TOKENS`, and `TOKEN_BLACKLIST` live as you test!
-- **Interactive Request Collection:** Open [`requests/security-api.http`](requests/security-api.http) in IntelliJ IDEA to execute every auth & RBAC flow with one click.
-- **Filter Chain Trace Logging:** Uncomment `org.springframework.security: TRACE` in `application.yml` to watch every Spring Security filter execute in real time.
+To try real GitHub/Google OAuth2/OIDC login locally, set `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `GOOGLE_CLIENT_ID`, and `GOOGLE_CLIENT_SECRET` (see [`.env.example`](.env.example)), then visit `http://localhost:8080/oauth2/authorization/github` or `/oauth2/authorization/google`.
 
 ### Run Automated Tests
 ```bash
 mvn test
 ```
-
-### Production Profile (`prod`)
-See [`.env.example`](.env.example) and [`application-prod.yml`](src/main/resources/application-prod.yml) for PostgreSQL, fail-fast `JWT_SECRET_KEY` enforcement, disabled H2 console, and disabled demo seeding:
-```bash
-# Generate a strong 256-bit Base64 signing key
-openssl rand -base64 64
-
-# Run with prod profile (after exporting env vars from .env.example)
-java -jar target/spring-security-learning-1.0.0-SNAPSHOT.jar --spring.profiles.active=prod
-```
-
----
-
-## Next Topics to Explore After Mastering This Project
-1. **Asymmetric JWT Signing (RS256 / ES256 + JWKS)** for multi-microservice architectures where only the Auth Service holds the private key.
-2. **OAuth 2.0 / OpenID Connect (OIDC)** social/SSO login with `spring-boot-starter-oauth2-client` and `spring-boot-starter-oauth2-resource-server`.
-3. **Redis-Backed Token Blacklist & Distributed Rate Limiting** (Bucket4j / API Gateway).
-4. **Multi-Factor Authentication (TOTP / WebAuthn Passkeys)**.

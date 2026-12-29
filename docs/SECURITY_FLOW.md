@@ -1,93 +1,45 @@
 # Deep Dive: How Spring Security Processes Every Request
 
-This companion study guide explains the internal mechanics of every security flow implemented in this repository.
+This companion study guide explains the internal mechanics of all 12 security concepts implemented in this repository.
 
 ---
 
-## 1. The Spring Security Filter Chain (`SecurityFilterChain`)
+## 1. Dual `SecurityFilterChain` Architecture (`@Order(1)` vs `@Order(2)`)
 
-In Spring Boot, every incoming HTTP request passes through Tomcat's **Servlet Filter Chain** before it ever reaches Spring MVC (`DispatcherServlet`) or your `@RestController`.
+Real-world enterprise apps often expose **both** a stateless mobile/SPA REST API (`/api/**`) and stateful browser/OAuth2/OIDC login flows (`/web/**`, `/oauth2/**`). Instead of weakening global security (e.g., disabling CSRF everywhere), Spring Security 6 lets you define multiple ordered `SecurityFilterChain` beans:
 
-Spring Security registers a single bridge filter (`DelegatingFilterProxy` -> `FilterChainProxy`) which delegates to our `SecurityFilterChain` bean in `SecurityConfig.java`:
-
-```text
-Incoming HTTP Request
-  │
-  ├── 1. HeaderWriterFilter            -> Adds X-Content-Type-Options, X-Frame-Options, CSP, Referrer-Policy
-  ├── 2. CorsFilter                    -> Validates Origin / preflight OPTIONS against SecurityProperties.cors
-  ├── 3. LogoutFilter                  -> (Bypassed; we handle stateless REST logout in AuthController)
-  ├── 4. JwtAuthenticationFilter       -> [OUR CUSTOM FILTER] Parses Bearer JWT, verifies signature & blacklist,
-  │                                       loads CustomUserDetails, sets SecurityContextHolder
-  ├── 5. UsernamePasswordAuthFilter    -> (Not used directly; AuthService invokes AuthenticationManager explicitly)
-  ├── 6. ExceptionTranslationFilter    -> Catches AuthenticationException (401 -> CustomAuthenticationEntryPoint)
-  │                                       and AccessDeniedException (403 -> CustomAccessDeniedHandler)
-  └── 7. AuthorizationFilter           -> Evaluates .authorizeHttpRequests(...) URL rules top-to-bottom
-  │
-  ▼
-Spring MVC DispatcherServlet
-  └── AOP Method Security Proxy        -> Evaluates @PreAuthorize(...) BEFORE invoking controller method
-  └── Controller Method Executes
-```
-
-### Why `JwtAuthenticationFilter` Extends `OncePerRequestFilter`
-Servlet containers can forward or dispatch a single HTTP request internally (e.g., error dispatches). Extending `OncePerRequestFilter` guarantees our JWT cryptographic verification and database check run **at most once per request**.
+- **`@Order(1) apiSecurityFilterChain` (`/api/**`, `/actuator/**`):**
+  - `SessionCreationPolicy.STATELESS` (zero `HttpSession` / `JSESSIONID`)
+  - Authenticates via `JwtAuthenticationFilter` (`Authorization: Bearer <jwt>`)
+  - CSRF disabled **only** here because browsers never auto-send `Authorization` headers on cross-site requests.
+- **`@Order(2) webAndOAuth2SecurityFilterChain` (`/web/**`, `/oauth2/**`, `/login/**`):**
+  - `SessionCreationPolicy.IF_REQUIRED` with `sessionFixation().changeSessionId()` and `maximumSessions(1)`
+  - **CSRF ENABLED** via `CookieCsrfTokenRepository.withHttpOnlyFalse()` + `SpaCsrfTokenRequestHandler` (BREACH XOR masking)
+  - OAuth 2.0 (GitHub) & OpenID Connect 1.0 (Google) `oauth2Login(...)`
 
 ---
 
-## 2. Login & Brute-Force Protection Flow
+## 2. Password Hashing Upgrade: Why Argon2id + `DelegatingPasswordEncoder` Beats BCrypt
 
-```mermaid
-sequenceDiagram
-    participant C as Client
-    participant AC as AuthController
-    participant AS as AuthService
-    participant AM as AuthenticationManager
-    participant DAO as DaoAuthenticationProvider
-    participant UDS as CustomUserDetailsService
-    participant LAS as LoginAttemptService
-
-    C->>AC: POST /api/v1/auth/login (email, password)
-    AC->>AS: login(request)
-    AS->>LAS: unlockIfCooldownExpired(user)
-    alt Account is currently locked
-        AS-->>C: 423 Locked (AUTH_ACCOUNT_LOCKED + remaining minutes)
-    else Account is unlocked
-        AS->>AM: authenticate(UsernamePasswordAuthenticationToken)
-        AM->>DAO: authenticate(...)
-        DAO->>UDS: loadUserByUsername(email)
-        UDS-->>DAO: CustomUserDetails (BCrypt hash + authorities)
-        DAO->>DAO: passwordEncoder.matches(raw, hash)
-        alt Password Wrong
-            DAO-->>AS: throws BadCredentialsException
-            AS->>LAS: recordFailedAttempt(email) [REQUIRES_NEW tx]
-            LAS->>LAS: Increment counter; lock if >= maxFailedAttempts
-            AS-->>C: 401 Unauthorized (Generic "Invalid email or password.")
-        else Password Matches
-            DAO-->>AS: Authenticated Principal
-            AS->>LAS: recordSuccessfulLogin(email) (reset counter to 0)
-            AS->>AS: Mint Access JWT + Opaque Refresh Token (store SHA-256 hash)
-            AS-->>C: 200 OK (AuthResponse)
-        end
-    end
-```
-
-### Crucial Spring Transactional Insight
-Notice in `LoginAttemptService.java`:
-```java
-@Transactional(propagation = Propagation.REQUIRES_NEW)
-public void recordFailedAttempt(String email)
-```
-Why `REQUIRES_NEW`? Because `AuthService.login()` rethrows `BadCredentialsException` (a `RuntimeException`). Without `REQUIRES_NEW` (and `noRollbackFor`), Spring would roll back the database increment on failed logins and brute-force lockout would silently stop working!
+- **Argon2id (OWASP #1 Recommendation):** Memory-hard (configurable RAM + iterations + parallelism), making GPU/ASIC password cracking orders of magnitude more expensive than CPU-only BCrypt, and supports long passphrases up to 128+ characters without BCrypt's 72-byte truncation limit.
+- **`DelegatingPasswordEncoder`:** Stores an algorithm prefix (`{argon2}$argon2id$...` or `{bcrypt}$2a$12$...`) alongside each hash. When your organization upgrades password algorithms years later, existing users' `{bcrypt}` hashes keep verifying seamlessly without mass password resets.
 
 ---
 
-## 3. Refresh Token Rotation & Reuse Detection (RFC 9700)
+## 3. JWT Validation (RFC 8725) & Stateless Revocation
 
-Short-lived Access Tokens (15 minutes) limit the damage of a leaked JWT, while Refresh Tokens (7 days) let users stay signed in seamlessly. However, a long-lived Refresh Token is a high-value target — so we protect it with **three layers**:
+Every incoming `Bearer` JWT goes through **7 validation gates** in `JwtService` + `JwtAuthenticationFilter`:
+1. **Cryptographic Signature (HS256)** verified against our 256-bit `SecretKey`.
+2. **Issuer (`iss`)** matches `app.security.jwt.issuer`.
+3. **Audience (`aud`)** matches `app.security.jwt.audience` (prevents cross-service token replay).
+4. **Temporal Claims (`nbf`, `exp`)** checked with bounded clock skew (`30s`).
+5. **Token Type Guard (`type = ACCESS`)** ensures non-access tokens are never accepted.
+6. **JTI Blacklist (`TokenBlacklist`)** rejects logged-out tokens immediately.
+7. **Live DB State & `passwordChangedAt`** rejects disabled/locked users and tokens minted before a password change.
 
-1. **Hashed at Rest:** The raw 512-bit opaque token is returned to the client once; only `SHA-256(token)` is persisted in `refresh_tokens`.
-2. **Single-Use Rotation:** Every `/api/v1/auth/refresh` revokes the old refresh token and issues a brand-new refresh token in the same `tokenFamily`.
-3. **Reuse Detection:** If a previously revoked refresh token is ever presented again, it means either the attacker replayed a stolen token after the victim rotated it, or the victim used their old token after an attacker stole and rotated it. We immediately revoke **every token in that `tokenFamily`**.
+---
+
+## 4. Refresh Token Rotation & Reuse Detection (RFC 9700)
 
 ```mermaid
 sequenceDiagram
@@ -95,8 +47,8 @@ sequenceDiagram
     participant Attacker as Token Thief
     participant API as AuthService
 
-    Victim->>API: POST /login -> RT1 (family F1)
-    Note over Attacker: Steals RT1 from device/network
+    Victim->>API: POST /login -> RT1 (family F1, stored as SHA-256 hash)
+    Note over Attacker: Steals RT1
     Attacker->>API: POST /refresh (RT1)
     API-->>Attacker: 200 OK -> RT2 (family F1), RT1 marked REVOKED
     Victim->>API: POST /refresh (RT1)
@@ -109,32 +61,35 @@ sequenceDiagram
 
 ---
 
-## 4. Stateless JWT Revocation (`TokenBlacklist` + `passwordChangedAt`)
+## 5. CSRF Protection & Session Security (Stateful Chain)
 
-Because JWTs are self-contained, two common security edge cases arise:
-1. **User logs out** with 12 minutes left on their Access JWT.
-   - **Solution:** `POST /api/v1/auth/logout` stores the JWT's `jti` claim in `token_blacklist` until its natural `exp`. `JwtAuthenticationFilter` rejects any blacklisted `jti` with `401 AUTH_TOKEN_REVOKED`. An hourly `@Scheduled` job prunes expired rows.
-2. **User changes their password** (e.g., after suspecting compromise) while another device still holds an active Access JWT.
-   - **Solution:** `changePassword()` stamps `user.passwordChangedAt`, blacklists the current JWT's `jti`, and revokes all refresh tokens. Any older Access JWT whose `iat < passwordChangedAt` is rejected by `JwtAuthenticationFilter`.
+### How SPA Double-Submit Cookie + BREACH Protection Works
+1. Client calls `GET /web/csrf-token` -> Spring Security writes the `XSRF-TOKEN` cookie (`HttpOnly=false` so the SPA's own same-origin JS can read it) and masks form tokens with `XorCsrfTokenRequestAttributeHandler` (stopping BREACH compression attacks).
+2. On every mutating request (`POST`, `PUT`, `PATCH`, `DELETE`), the SPA copies the cookie value into the `X-XSRF-TOKEN` HTTP header.
+3. A malicious cross-site page **cannot read** our `XSRF-TOKEN` cookie due to the browser's Same-Origin Policy, so forged requests fail with **403 Forbidden**.
+
+### Session Hardening Checklist (`application.yml` + `application-prod.yml`)
+- `sessionFixation().changeSessionId()` -> rotates session ID upon login.
+- `maximumSessions(1)` + `HttpSessionEventPublisher` -> limits concurrent sessions per user.
+- `tracking-modes: cookie` -> disables insecure `;jsessionid=` URL rewriting.
+- `cookie.http-only: true`, `same-site: lax`, and `secure: true` (prod HTTPS-only).
 
 ---
 
-## 5. Defense-in-Depth Authorization (URL Rules + `@PreAuthorize` + Ownership)
+## 6. OAuth 2.0 vs. OpenID Connect (OIDC 1.0)
 
-This project demonstrates all three authorization levels used in production Spring APIs:
+| Aspect | Plain OAuth 2.0 (GitHub in this repo) | OpenID Connect 1.0 (Google in this repo) |
+|---|---|---|
+| **Purpose** | Delegated **Authorization** to call APIs | Federated **Authentication** built on top of OAuth 2.0 |
+| **Scope** | `read:user, user:email` (NO `openid`) | **`openid`**, `profile`, `email` |
+| **Tokens Returned** | OAuth2 Access Token (provider-specific) | OAuth2 Access Token **+ signed ID Token (JWT)** |
+| **Identity Verification** | App must call provider's REST `/user` UserInfo API | Spring verifies ID Token RS256 signature via provider's JWKS + `iss`, `aud`, `exp`, `nonce` |
+| **Spring Hook** | `CustomOAuth2UserService` (`OAuth2User`) | `CustomOidcUserService` (`OidcUser`) |
+| **Account Takeover Guard** | Rejects merging unverified email into an existing `LOCAL` account | Enforces `email_verified == true` before provisioning/linking |
 
-1. **Coarse-Grained URL Rules (`SecurityConfig`):**
-   ```java
-   auth.requestMatchers("/api/v1/admin/**", "/actuator/**").hasRole("ADMIN");
-   ```
-2. **Fine-Grained Permission Method Security (`@PreAuthorize`):**
-   ```java
-   @GetMapping("/audit-summary")
-   @PreAuthorize("hasAuthority('audit:read')")
-   ```
-3. **Object-Level Ownership Check (Preventing IDOR / BOLA):**
-   ```java
-   @GetMapping("/by-email/{email}")
-   @PreAuthorize("#email.equalsIgnoreCase(authentication.name) or hasRole('ADMIN')")
-   ```
-   Without this check, an authenticated `USER` could change the path parameter from their own email to someone else's email and read another user's private profile (OWASP API Top 10 #1: Broken Object Level Authorization).
+---
+
+## 7. Method-Level Security (`@PreAuthorize` vs. `@PostAuthorize`)
+
+- **`@PreAuthorize`** (`GET /api/v1/users/by-email/{email}`): Runs **before** the database query when the ownership identifier (`#email`) is already a method parameter.
+- **`@PostAuthorize`** (`GET /api/v1/users/{userId}`): Runs **after** loading the entity by UUID so SpEL can inspect `returnObject.body.email.equalsIgnoreCase(authentication.name) or hasRole('ADMIN')`, preventing Broken Object Level Authorization (IDOR).
