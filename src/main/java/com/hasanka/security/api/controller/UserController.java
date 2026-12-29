@@ -6,6 +6,7 @@ import com.hasanka.security.domain.repository.UserRepository;
 import com.hasanka.security.security.CustomUserDetails;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PostAuthorize;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -13,10 +14,17 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.UUID;
+
 /**
- * Demonstrates authenticated user endpoints, fine-grained permission checks, and
- * <b>Resource Ownership Authorization (IDOR / BOLA prevention)</b> using Spring Expression
- * Language (SpEL) in {@code @PreAuthorize}.
+ * Demonstrates authenticated user endpoints, fine-grained permission checks, and BOTH styles of
+ * Method-Level Security for <b>Object-Level Ownership Authorization (IDOR / BOLA prevention)</b>:
+ * <ul>
+ *   <li>{@code @PreAuthorize}: Evaluates BEFORE the method runs (when the ownership key is already
+ *       present in the method arguments, e.g., {@code #email}).</li>
+ *   <li>{@code @PostAuthorize}: Evaluates AFTER the method fetches the record (when the caller only
+ *       passes an opaque {@code UUID} and ownership can only be verified against {@code returnObject}).</li>
+ * </ul>
  */
 @RestController
 @RequestMapping("/api/v1/users")
@@ -38,16 +46,8 @@ public class UserController {
     }
 
     /**
-     * Demonstrates <b>Object-Level Ownership Authorization</b> (defending against OWASP API1:
-     * Broken Object Level Authorization / IDOR).
-     *
-     * <p>SpEL evaluates BEFORE the method executes:
-     * <ul>
-     *   <li>A normal {@code USER} can ONLY fetch their own record ({@code #email == authentication.name}).</li>
-     *   <li>If {@code user@example.com} tries to request {@code /by-email/admin@example.com},
-     *       Spring Security immediately aborts with HTTP 403 Forbidden!</li>
-     *   <li>An {@code ADMIN} bypasses the self-check via {@code or hasRole('ADMIN')}.</li>
-     * </ul>
+     * Demonstrates {@code @PreAuthorize} SpEL Ownership Authorization (OWASP API1: BOLA/IDOR defense).
+     * Runs BEFORE the database query executes.
      */
     @GetMapping("/by-email/{email}")
     @PreAuthorize("#email.equalsIgnoreCase(authentication.name) or hasRole('ADMIN')")
@@ -56,5 +56,23 @@ public class UserController {
                 .map(UserProfileResponse::from)
                 .map(ResponseEntity::ok)
                 .orElseThrow(() -> SecurityDomainException.userNotFound(email));
+    }
+
+    /**
+     * Demonstrates {@code @PostAuthorize} SpEL Ownership Authorization.
+     *
+     * <p>When a request arrives with only a {@code UUID}, we don't know who owns that record until
+     * we load it. {@code @PostAuthorize} inspects {@code returnObject} AFTER retrieval and aborts
+     * with HTTP 403 Forbidden if the record's email does not match {@code authentication.name}
+     * (unless the caller is an {@code ADMIN}).
+     */
+    @GetMapping("/{userId}")
+    @PreAuthorize("hasAuthority('user:read')")
+    @PostAuthorize("returnObject.body.email.equalsIgnoreCase(authentication.name) or hasRole('ADMIN')")
+    public ResponseEntity<UserProfileResponse> getUserById(@PathVariable("userId") UUID userId) {
+        return userRepository.findById(userId)
+                .map(UserProfileResponse::from)
+                .map(ResponseEntity::ok)
+                .orElseThrow(() -> SecurityDomainException.userNotFound(userId.toString()));
     }
 }
