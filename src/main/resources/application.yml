@@ -20,7 +20,7 @@ spring:
 
   jpa:
     hibernate:
-      # 'create-drop' or 'update' is convenient in dev; prod MUST use 'validate' + Flyway/Liquibase
+      # 'update' is convenient in dev; prod MUST use 'validate' + Flyway/Liquibase
       ddl-auto: update
     show-sql: false
     open-in-view: false # Best practice: disable OSIV to prevent lazy-loading surprises in security filters
@@ -31,12 +31,54 @@ spring:
       enabled: true
       path: /h2-console
 
+  # ----------------------------------------------------------------------------
+  # OAuth 2.0 & OpenID Connect (OIDC) Client Registrations
+  # ----------------------------------------------------------------------------
+  # Demonstrates the real difference between:
+  #   1. GitHub -> Plain OAuth 2.0 (no 'openid' scope -> Access Token + UserInfo API)
+  #   2. Google -> OpenID Connect 1.0 ('openid' scope -> signed ID Token JWT + JWKS validation)
+  #
+  # Placeholder IDs allow local startup and automated MockMvc tests without external
+  # credentials. Replace via env vars to test real GitHub / Google login locally!
+  security:
+    oauth2:
+      client:
+        registration:
+          github:
+            client-id: ${GITHUB_CLIENT_ID:demo-github-client-id}
+            client-secret: ${GITHUB_CLIENT_SECRET:demo-github-client-secret}
+            scope:
+              - read:user
+              - user:email
+          google:
+            client-id: ${GOOGLE_CLIENT_ID:demo-google-client-id}
+            client-secret: ${GOOGLE_CLIENT_SECRET:demo-google-client-secret}
+            scope:
+              - openid
+              - profile
+              - email
+
 server:
   port: 8080
   error:
     # Never leak stack traces or internal exception messages to clients
     include-stacktrace: never
     include-message: never
+
+  # ----------------------------------------------------------------------------
+  # Stateful Session Security Hardening (used ONLY by @Order(2) Web/OAuth2 Chain)
+  # ----------------------------------------------------------------------------
+  # Note: @Order(1) /api/** chain is 100% STATELESS and never creates a session.
+  servlet:
+    session:
+      timeout: 30m
+      # Disable URL rewriting (;jsessionid=...) so session IDs never leak in URLs/logs/Referer
+      tracking-modes: cookie
+      cookie:
+        name: SEC_SESSION_ID
+        http-only: true     # Blocks JavaScript (document.cookie) access -> mitigates XSS session theft
+        same-site: lax      # Defense-in-depth against CSRF while permitting OAuth2 redirect callbacks
+        secure: false       # HTTP allowed in local dev; application-prod.yml enforces secure: true (HTTPS)
 
 # Actuator endpoints: only /actuator/health is public in SecurityConfig; others require ADMIN role
 management:
@@ -58,10 +100,23 @@ app:
       # IMPORTANT: Override via JWT_SECRET_KEY env var in staging/production!
       secret-key: ${JWT_SECRET_KEY:VGhpc0lzQVN0cm9uZ0Rldk9ubHlKV1RTZWNyZXRLZXlGb3JMZWFybmluZ1NwcmluZ1NlY3VyaXR5NjE2Mg==}
       issuer: spring-security-learning
+      # RFC 8725 'aud' (audience) claim prevents cross-service JWT replay/confusion attacks
+      audience: spring-security-learning-api
+      # Small clock skew tolerance for distributed servers
+      clock-skew-seconds: 30
       # Short-lived Access Token (15 minutes) minimizes blast radius if stolen
       access-token-expiration-ms: 900000
       # Longer-lived Refresh Token (7 days), stored hashed in DB and rotated on every use
       refresh-token-expiration-ms: 604800000
+
+    password:
+      # OWASP #1 recommended password hashing algorithm: Argon2id (memory-hard vs GPU/ASIC attacks)
+      # OWASP baseline: >= 19 MiB (19456 KB), iterations >= 2, parallelism = 1
+      argon2-salt-length: 16
+      argon2-hash-length: 32
+      argon2-parallelism: 1
+      argon2-memory-kb: 19456
+      argon2-iterations: 2
 
     cors:
       # Explicit allowlist of frontend origins (NEVER use '*' with allow-credentials=true!)
@@ -80,6 +135,7 @@ app:
         - Authorization
         - Content-Type
         - X-Requested-With
+        - X-XSRF-TOKEN
       exposed-headers:
         - Authorization
       allow-credentials: true

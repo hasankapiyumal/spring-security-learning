@@ -29,8 +29,8 @@ public record RegisterRequest(
         String email,
 
         @NotBlank(message = "Password is required")
-        @Size(min = 8, max = 72, message = "Password must be between 8 and 72 characters")
-        // BCrypt silently truncates passwords longer than 72 bytes, so max=72 is a real-world best practice!
+        @Size(min = 8, max = 128, message = "Password must be between 8 and 128 characters")
+        // Argon2id supports long passphrases (up to 128 chars per NIST SP 800-63B) without BCrypt's 72-byte truncation!
         @Pattern(
                 regexp = "^(?=.*[a-z])(?=.*[A-Z])(?=.*\\d)(?=.*[@$!%*?&.#^()_+=\\-]).+$",
                 message = "Password must include uppercase, lowercase, a digit, and a special character"

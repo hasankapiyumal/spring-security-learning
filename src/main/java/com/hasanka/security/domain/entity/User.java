@@ -15,13 +15,16 @@ import java.util.UUID;
  * <h3>Industry Design Best Practices Demonstrated Here</h3>
  * <ol>
  *   <li><b>UUID Primary Keys:</b> Prevents sequential ID enumeration attacks (e.g., guessing {@code /users/1}, {@code /users/2}).</li>
- *   <li><b>Separation from {@code UserDetails}:</b> Instead of having this JPA entity directly
- *       implement Spring Security's {@code UserDetails}, we wrap it in {@code CustomUserDetails}.
- *       This prevents Hibernate/JPA concerns from leaking into the SecurityContext.</li>
+ *   <li><b>Separation from {@code UserDetails}:</b> Wrapped in {@code CustomUserDetails} so JPA/Hibernate
+ *       concerns never leak into Spring Security's {@code SecurityContextHolder}.</li>
+ *   <li><b>Argon2id + DelegatingPasswordEncoder Storage:</b> {@code password} stores algorithm-prefixed
+ *       hashes ({@code {argon2}$argon2id$...}), allowing zero-downtime future algorithm upgrades.
+ *       Nullable ONLY for federated OAuth2/OIDC accounts ({@code authProvider != LOCAL}).</li>
+ *   <li><b>OAuth2 / OIDC Provider Tracking:</b> {@code authProvider}, {@code providerId}, and
+ *       {@code emailVerified} prevent silent account takeover across identity providers.</li>
  *   <li><b>Brute-Force Lockout Fields:</b> {@code failedLoginAttempts}, {@code accountNonLocked},
- *       and {@code lockTime} allow temporary lockout after consecutive bad passwords.</li>
- *   <li><b>Password Change Timestamp:</b> {@code passwordChangedAt} lets us reject any JWT minted
- *       before the user's most recent password change.</li>
+ *       and {@code lockTime} enforce temporary lockout after consecutive bad passwords.</li>
+ *   <li><b>Password Change Timestamp:</b> {@code passwordChangedAt} invalidates older JWTs immediately.</li>
  * </ol>
  */
 @Entity
@@ -56,10 +59,10 @@ public class User {
     private String email;
 
     /**
-     * BCrypt salted password hash (never plain text!).
-     * BCrypt outputs a 60-character string containing algorithm version, cost factor, salt, and hash.
+     * Salted, algorithm-prefixed password hash (default: {@code {argon2}$argon2id$...}).
+     * Null for pure OAuth2/OIDC federated users who do not have a local password.
      */
-    @Column(nullable = false, length = 120)
+    @Column(nullable = true, length = 255)
     private String password;
 
     @Enumerated(EnumType.STRING)
@@ -67,8 +70,23 @@ public class User {
     @Builder.Default
     private Role role = Role.USER;
 
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    @Builder.Default
+    private AuthProvider authProvider = AuthProvider.LOCAL;
+
     /**
-     * False if the account is disabled (e.g., deactivated by an admin or awaiting email verification).
+     * External subject/user ID issued by the OAuth2/OIDC Identity Provider (e.g., Google 'sub' or GitHub 'id').
+     */
+    @Column(length = 120)
+    private String providerId;
+
+    @Column(nullable = false)
+    @Builder.Default
+    private boolean emailVerified = false;
+
+    /**
+     * False if the account is disabled (e.g., deactivated by an admin).
      */
     @Column(nullable = false)
     @Builder.Default

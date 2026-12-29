@@ -10,6 +10,7 @@ import com.hasanka.security.domain.repository.UserRepository;
 import com.hasanka.security.security.CustomUserDetails;
 import com.hasanka.security.security.jwt.JwtAuthenticationFilter;
 import com.hasanka.security.security.jwt.JwtService;
+import com.hasanka.security.security.jwt.TokenIssuanceService;
 import com.hasanka.security.security.service.LoginAttemptService;
 import com.hasanka.security.security.service.TokenRevocationService;
 import io.jsonwebtoken.Claims;
@@ -50,6 +51,7 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final AuthenticationManager authenticationManager;
     private final JwtService jwtService;
+    private final TokenIssuanceService tokenIssuanceService;
     private final LoginAttemptService loginAttemptService;
     private final TokenRevocationService tokenRevocationService;
 
@@ -247,7 +249,7 @@ public class AuthService {
         User user = userRepository.findById(currentUser.getUserId())
                 .orElseThrow(() -> SecurityDomainException.userNotFound(currentUser.getUsername()));
 
-        if (!passwordEncoder.matches(request.currentPassword(), user.getPassword())) {
+        if (user.getPassword() == null || !passwordEncoder.matches(request.currentPassword(), user.getPassword())) {
             throw SecurityDomainException.invalidCurrentPassword();
         }
 
@@ -268,27 +270,7 @@ public class AuthService {
     // -------------------------------------------------------------------------
 
     private AuthResponse issueTokenPair(User user, UUID tokenFamily) {
-        CustomUserDetails userDetails = new CustomUserDetails(user);
-        String accessToken = jwtService.generateAccessToken(userDetails);
-
-        String rawRefreshToken = jwtService.generateOpaqueRefreshToken();
-        String refreshTokenHash = jwtService.hashRefreshToken(rawRefreshToken);
-
-        RefreshToken refreshTokenEntity = RefreshToken.builder()
-                .tokenHash(refreshTokenHash)
-                .tokenFamily(tokenFamily)
-                .user(user)
-                .expiresAt(Instant.now().plusMillis(jwtService.getRefreshTokenExpirationMs()))
-                .revoked(false)
-                .build();
-        refreshTokenRepository.save(refreshTokenEntity);
-
-        return AuthResponse.bearer(
-                accessToken,
-                jwtService.getAccessTokenExpirationSeconds(),
-                rawRefreshToken,
-                UserProfileResponse.from(user)
-        );
+        return tokenIssuanceService.issueTokenPair(user, tokenFamily);
     }
 
     private void blacklistBearerTokenIfPresent(String authorizationHeader, String reason) {

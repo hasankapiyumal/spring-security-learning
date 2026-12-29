@@ -22,20 +22,23 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * Core cryptographic service responsible for minting, parsing, and verifying JSON Web Tokens (JWTs)
- * as well as generating and hashing opaque Refresh Tokens.
+ * Core cryptographic service responsible for minting, parsing, and strictly verifying JSON Web
+ * Tokens (JWTs) following <b>RFC 8725 (JWT Best Current Practices)</b>, as well as generating
+ * and hashing opaque Refresh Tokens.
  *
  * <h3>Anatomy of Our Access JWT</h3>
  * <pre>
  * Header:    { "alg": "HS256" }
  * Payload:   {
- *              "iss": "spring-security-learning",       // Token issuer (verified on parse)
+ *              "iss": "spring-security-learning",       // Issuer (verified on every parse)
+ *              "aud": ["spring-security-learning-api"], // Audience (prevents cross-service token replay!)
  *              "sub": "alice@example.com",              // Subject (user's unique email)
  *              "jti": "9b1deb4d-3b7d-4bad-9bdd-...",    // Unique Token ID (used for logout blacklisting)
  *              "uid": "2f9e2c1a-...",                   // User UUID
  *              "role": "USER",                          // Primary role
  *              "authorities": ["user:read", "ROLE_USER"],
  *              "type": "ACCESS",                        // Explicit token type guard
+ *              "nbf": 1735489000,                       // Not-before epoch seconds
  *              "iat": 1735489000,                       // Issued-at epoch seconds
  *              "exp": 1735489900                        // Expiration epoch seconds (short-lived!)
  *            }
@@ -80,11 +83,13 @@ public class JwtService {
         return Jwts.builder()
                 .id(UUID.randomUUID().toString())                // 'jti' claim for revocation/blacklisting
                 .issuer(securityProperties.getJwt().getIssuer()) // 'iss' claim verified on every request
+                .audience().add(securityProperties.getJwt().getAudience()).and() // 'aud' claim (RFC 8725)
                 .subject(userDetails.getUsername())              // 'sub' claim (normalized email)
                 .claim(CLAIM_USER_ID, userDetails.getUserId().toString())
                 .claim(CLAIM_ROLE, userDetails.getRole().name())
                 .claim(CLAIM_AUTHORITIES, authorities)
                 .claim(CLAIM_TOKEN_TYPE, TOKEN_TYPE_ACCESS)
+                .notBefore(Date.from(now))                       // 'nbf' prevents premature token use
                 .issuedAt(Date.from(now))
                 .expiration(Date.from(expiresAt))
                 .signWith(signingKey, Jwts.SIG.HS256)
@@ -121,21 +126,21 @@ public class JwtService {
     }
 
     /**
-     * Cryptographically verifies the JWT signature, issuer, expiration, and token type,
-     * returning all parsed claims.
+     * Cryptographically verifies the JWT signature, issuer ({@code iss}), audience ({@code aud}),
+     * not-before ({@code nbf}), expiration ({@code exp}), and token type ({@code type=ACCESS}).
      *
-     * @throws io.jsonwebtoken.JwtException if the token is malformed, tampered with, expired, or has wrong issuer
+     * @throws io.jsonwebtoken.JwtException if any cryptographic or claim validation fails
      */
     public Claims parseAndValidateAccessToken(String token) {
-        Claims claims = Jwts.parser()
+        return Jwts.parser()
                 .verifyWith(signingKey)
                 .requireIssuer(securityProperties.getJwt().getIssuer())
+                .requireAudience(securityProperties.getJwt().getAudience())
                 .require(CLAIM_TOKEN_TYPE, TOKEN_TYPE_ACCESS)
+                .clockSkewSeconds(securityProperties.getJwt().getClockSkewSeconds())
                 .build()
                 .parseSignedClaims(token)
                 .getPayload();
-
-        return claims;
     }
 
     public long getAccessTokenExpirationSeconds() {

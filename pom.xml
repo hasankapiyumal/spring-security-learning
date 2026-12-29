@@ -24,6 +24,7 @@
     <properties>
         <java.version>21</java.version>
         <jjwt.version>0.12.5</jjwt.version>
+        <bouncycastle.version>1.78.1</bouncycastle.version>
     </properties>
 
     <dependencies>
@@ -33,10 +34,23 @@
             <artifactId>spring-boot-starter-web</artifactId>
         </dependency>
 
-        <!-- Core Spring Security 6 starter (FilterChain, AuthenticationManager, BCrypt, Method Security) -->
+        <!-- Core Spring Security 6 starter (FilterChain, AuthenticationManager, Method Security, CSRF, Sessions) -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-security</artifactId>
+        </dependency>
+
+        <!-- OAuth 2.0 Client + OpenID Connect (OIDC) 1.0 Login support (GitHub OAuth2, Google OIDC, etc.) -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-oauth2-client</artifactId>
+        </dependency>
+
+        <!-- Bouncy Castle crypto provider required by Spring Security's Argon2PasswordEncoder (OWASP #1 hash) -->
+        <dependency>
+            <groupId>org.bouncycastle</groupId>
+            <artifactId>bcprov-jdk18on</artifactId>
+            <version>${bouncycastle.version}</version>
         </dependency>
 
         <!-- Spring Data JPA + Hibernate for persisting Users, Refresh Tokens, and Revoked Token JTIs -->

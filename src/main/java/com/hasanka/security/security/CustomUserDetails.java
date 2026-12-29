@@ -1,5 +1,6 @@
 package com.hasanka.security.security;
 
+import com.hasanka.security.domain.entity.AuthProvider;
 import com.hasanka.security.domain.entity.Role;
 import com.hasanka.security.domain.entity.User;
 import lombok.Getter;
@@ -33,6 +34,7 @@ public class CustomUserDetails implements UserDetails {
     private final String lastName;
     private final String password;
     private final Role role;
+    private final AuthProvider authProvider;
     private final boolean enabled;
     private final boolean accountNonLocked;
     private final Instant passwordChangedAt;
@@ -43,8 +45,9 @@ public class CustomUserDetails implements UserDetails {
         this.email = user.getEmail();
         this.firstName = user.getFirstName();
         this.lastName = user.getLastName();
-        this.password = user.getPassword();
+        this.password = user.getPassword() != null ? user.getPassword() : "";
         this.role = user.getRole();
+        this.authProvider = user.getAuthProvider();
         this.enabled = user.isEnabled();
         this.accountNonLocked = user.isAccountNonLocked();
         this.passwordChangedAt = user.getPasswordChangedAt();

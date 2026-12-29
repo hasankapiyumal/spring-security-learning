@@ -33,6 +33,9 @@ public class SecurityProperties {
     private Jwt jwt = new Jwt();
 
     @Valid
+    private Password password = new Password();
+
+    @Valid
     private Cors cors = new Cors();
 
     @Valid
@@ -60,6 +63,18 @@ public class SecurityProperties {
         private String issuer = "spring-security-learning";
 
         /**
+         * Standard JWT 'aud' (audience) claim identifying the intended recipient API (RFC 8725).
+         */
+        @NotBlank
+        private String audience = "spring-security-learning-api";
+
+        /**
+         * Allowed clock skew in seconds when validating {@code exp} and {@code nbf} claims.
+         */
+        @Min(0)
+        private long clockSkewSeconds = 30L;
+
+        /**
          * Access token lifetime in milliseconds (industry standard: 5 to 15 minutes).
          */
         @Min(60_000)
@@ -74,6 +89,28 @@ public class SecurityProperties {
 
     @Getter
     @Setter
+    public static class Password {
+        /**
+         * Argon2id parameters aligned with OWASP Password Storage Cheat Sheet (>= 19 MiB, >= 2 iterations).
+         */
+        @Min(16)
+        private int argon2SaltLength = 16;
+
+        @Min(32)
+        private int argon2HashLength = 32;
+
+        @Min(1)
+        private int argon2Parallelism = 1;
+
+        @Min(4096)
+        private int argon2MemoryKb = 19456;
+
+        @Min(1)
+        private int argon2Iterations = 2;
+    }
+
+    @Getter
+    @Setter
     public static class Cors {
         @NotEmpty
         private List<String> allowedOrigins = List.of("http://localhost:3000");
@@ -82,7 +119,7 @@ public class SecurityProperties {
         private List<String> allowedMethods = List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS");
 
         @NotEmpty
-        private List<String> allowedHeaders = List.of("Authorization", "Content-Type", "X-Requested-With");
+        private List<String> allowedHeaders = List.of("Authorization", "Content-Type", "X-Requested-With", "X-XSRF-TOKEN");
 
         private List<String> exposedHeaders = List.of("Authorization");
 

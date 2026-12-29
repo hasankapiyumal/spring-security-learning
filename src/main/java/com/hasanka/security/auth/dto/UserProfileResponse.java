@@ -1,5 +1,6 @@
 package com.hasanka.security.auth.dto;
 
+import com.hasanka.security.domain.entity.AuthProvider;
 import com.hasanka.security.domain.entity.Role;
 import com.hasanka.security.domain.entity.User;
 import com.hasanka.security.security.CustomUserDetails;
@@ -20,6 +21,7 @@ public record UserProfileResponse(
         String lastName,
         String email,
         Role role,
+        AuthProvider authProvider,
         List<String> authorities,
         boolean enabled,
         boolean accountNonLocked
@@ -35,6 +37,7 @@ public record UserProfileResponse(
                 user.getLastName(),
                 user.getEmail(),
                 user.getRole(),
+                user.getAuthProvider(),
                 authorities,
                 user.isEnabled(),
                 user.isAccountNonLocked()
@@ -51,6 +54,7 @@ public record UserProfileResponse(
                 userDetails.getLastName(),
                 userDetails.getEmail(),
                 userDetails.getRole(),
+                userDetails.getAuthProvider(),
                 authorities,
                 userDetails.isEnabled(),
                 userDetails.isAccountNonLocked()

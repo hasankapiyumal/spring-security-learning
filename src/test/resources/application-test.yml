@@ -16,13 +16,35 @@ spring:
     console:
       enabled: false
 
+  security:
+    oauth2:
+      client:
+        registration:
+          github:
+            client-id: test-github-client-id
+            client-secret: test-github-client-secret
+            scope: read:user,user:email
+          google:
+            client-id: test-google-client-id
+            client-secret: test-google-client-secret
+            scope: openid,profile,email
+
 app:
   security:
     jwt:
       secret-key: VGVzdE9ubHlKV1RTZWNyZXRLZXlGb3JBdXRvbWF0ZWRTZWN1cml0eVRlc3RzMTIzNDU2Nzg5MA==
       issuer: spring-security-learning-test
+      audience: spring-security-learning-test-api
+      clock-skew-seconds: 30
       access-token-expiration-ms: 600000
       refresh-token-expiration-ms: 3600000
+    password:
+      # Faster Argon2id parameters strictly for automated tests (still runs real Argon2id crypto!)
+      argon2-salt-length: 16
+      argon2-hash-length: 32
+      argon2-parallelism: 1
+      argon2-memory-kb: 4096
+      argon2-iterations: 1
     lockout:
       max-failed-attempts: 3
       lock-duration-minutes: 15

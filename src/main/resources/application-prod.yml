@@ -4,9 +4,9 @@
 # Demonstrates industry-standard production hardening:
 # - PostgreSQL instead of H2
 # - No default fallback for JWT_SECRET_KEY (app fails fast if secret is missing)
-# - H2 console disabled
-# - Demo data seeding disabled
-# - Stricter CORS configured via environment variables
+# - HTTPS-only (secure=true) HttpOnly SameSite=Lax session cookies
+# - H2 console disabled & demo user seeding disabled
+# - Real OAuth2 / OIDC client credentials injected via env vars
 # ==============================================================================
 
 spring:
@@ -25,12 +25,33 @@ spring:
     console:
       enabled: false
 
+  security:
+    oauth2:
+      client:
+        registration:
+          github:
+            client-id: ${GITHUB_CLIENT_ID}
+            client-secret: ${GITHUB_CLIENT_SECRET}
+          google:
+            client-id: ${GOOGLE_CLIENT_ID}
+            client-secret: ${GOOGLE_CLIENT_SECRET}
+
+server:
+  servlet:
+    session:
+      cookie:
+        http-only: true
+        same-site: lax
+        secure: true # Mandatory in production: browser sends session cookies ONLY over HTTPS!
+
 app:
   security:
     jwt:
       # Notice: NO default value here -> Spring fails fast on startup if JWT_SECRET_KEY is not set!
       secret-key: ${JWT_SECRET_KEY}
       issuer: ${JWT_ISSUER:spring-security-learning}
+      audience: ${JWT_AUDIENCE:spring-security-learning-api}
+      clock-skew-seconds: ${JWT_CLOCK_SKEW_SECONDS:30}
       access-token-expiration-ms: ${JWT_ACCESS_EXPIRATION_MS:900000}
       refresh-token-expiration-ms: ${JWT_REFRESH_EXPIRATION_MS:604800000}
 
