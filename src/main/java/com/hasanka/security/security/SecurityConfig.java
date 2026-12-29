@@ -11,8 +11,6 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AuthenticationManager;
-import org.springframework.security.authentication.AuthenticationProvider;
-import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
 import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -50,7 +48,6 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 public class SecurityConfig {
 
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
-    private final CustomUserDetailsService userDetailsService;
     private final CustomAuthenticationEntryPoint authenticationEntryPoint;
     private final CustomAccessDeniedHandler accessDeniedHandler;
     private final SecurityProperties securityProperties;
@@ -169,9 +166,11 @@ public class SecurityConfig {
                 })
 
                 // -------------------------------------------------------------------------
-                // 8. Wire Custom AuthenticationProvider & JWT Filter
+                // 8. Wire JWT Filter into the SecurityFilterChain
                 // -------------------------------------------------------------------------
-                .authenticationProvider(authenticationProvider())
+                // Note: Spring Security 6 automatically builds a DaoAuthenticationProvider
+                // from our CustomUserDetailsService + PasswordEncoder beans (with
+                // hideUserNotFoundExceptions=true by default to prevent user enumeration).
                 // Run JwtAuthenticationFilter BEFORE UsernamePasswordAuthenticationFilter so
                 // Bearer tokens populate SecurityContextHolder early in the filter chain.
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
@@ -189,21 +188,6 @@ public class SecurityConfig {
     @Bean
     public PasswordEncoder passwordEncoder() {
         return new BCryptPasswordEncoder(12);
-    }
-
-    /**
-     * Connects our {@link CustomUserDetailsService} and {@link PasswordEncoder} so
-     * {@code AuthenticationManager} knows how to validate email + password logins.
-     */
-    @Bean
-    public AuthenticationProvider authenticationProvider() {
-        DaoAuthenticationProvider provider = new DaoAuthenticationProvider();
-        provider.setUserDetailsService(userDetailsService);
-        provider.setPasswordEncoder(passwordEncoder());
-        // Keep hideUserNotFoundExceptions = true (default) so attackers cannot enumerate
-        // which emails exist by comparing "User not found" vs "Bad password" errors!
-        provider.setHideUserNotFoundExceptions(true);
-        return provider;
     }
 
     /**
